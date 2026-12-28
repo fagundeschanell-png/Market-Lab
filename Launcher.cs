@@ -76,9 +76,9 @@ class Terminal:Form {
  string text="";pending=true;
  try{
  if(a[1]=="disconnect"){Disconnect();text="Отключено. Заявки на бирже остаются активны.";}
- else if(a[1]=="connect"&&account==null&&a.Length==3&&System.Text.RegularExpressions.Regex.IsMatch(a[2],@"\A[SFYL]:[A-Z0-9]{2,24}USDT\z")){
- var form=new OrderForm(new[]{"",a[2]});
- if(check){tradeCheck=true;form.Forget();}
+ else if(a[1]=="connect"&&account==null&&(a.Length==3||a.Length==4)&&System.Text.RegularExpressions.Regex.IsMatch(a[2],@"\A[SFYL]:[A-Z0-9]{2,24}USDT\z")){
+ var form=new OrderForm(new[]{"",a[2],a.Length==4?a[3]:"ru"});
+ if(check){tradeCheck=form.Code==""&&form.Text.IndexOf("Binance")<0;form.Forget();}
  else if(form.ShowDialog(this)==DialogResult.OK){account=form;accountFrame=f;text="Подключено. Проверьте инструмент и объём перед отправкой.";}
  else form.Forget();
  }else if(account!=null&&a[1]!="state")text=await account.Dispatch(a,this);

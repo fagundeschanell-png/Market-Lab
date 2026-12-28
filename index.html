@@ -7818,10 +7818,10 @@ mtDock.insertAdjacentHTML('beforeend','<style>#mtDock [hidden]{display:none!impo
 real.id='realAccount';real.type='button';real.style.cssText='margin-top:10px;background:#602930;color:#fff;border:1px solid #cd676c;padding:9px'
 real.textContent='LIVE · Реальный счёт / API'
 real.onclick=()=>{
- if(!window.chrome?.webview)return alert('Запустите Market Lab.exe из папки Portable')
+ if(!window.chrome?.webview)return alert(TAPI('Запустите Market Lab.exe из папки Portable','Launch Market Lab.exe','Abre Market Lab.exe','Abra Market Lab.exe'))
  if(glassActive)return;const chart=mtContext().key
- if(!/^[SFYL]:[A-Z0-9]{2,24}USDT$/.test(chart))return alert('Выберите USDT-график Binance или Bybit')
- apiPost('connect',chart)
+ if(!/^[SFYL]:[A-Z0-9]{2,24}USDT$/.test(chart))return alert(TAPI('Нужен график USDT','Select a USDT chart','Elige un gráfico USDT','Selecione um gráfico USDT'))
+ apiPost('connect',chart,langAPI())
 }
 mtDock.querySelector('.mt-head').after(real)
 
@@ -7833,33 +7833,58 @@ real.after(apiBox)
 liveSend.id='apiSend';liveSend.type='submit';liveSend.style.cssText='margin-top:10px;background:#792e37;color:white;border-color:#d87676'
 el('mtSubmit').after(liveSend)
 const paperBits=[...mtDock.querySelectorAll('.mt-note'),el('mtOrders'),el('mtOrders').previousElementSibling,el('mtSubmit')]
-const apiMatch=k=>!glassActive&&k.startsWith(accountCode+':')&&/^[SFYL]:[A-Z0-9]{2,24}USDT$/.test(k)
+const langAPI=()=>document.documentElement.lang||'ru'
+const TAPI=(ru,en,es,pt)=>({'en-US':en,'es-ES':es,'pt-BR':pt}[langAPI()]||ru)
+const ext=document.createElement('label')
+ext.style.cssText='color:#ffc87a;font-size:12px;margin:6px 0'
+const allow=document.createElement('input');allow.type='checkbox';allow.style.width='auto'
+const extText=document.createElement('span');ext.append(allow,extText)
+el('apiNotice').before(ext)
+let lastAPI=''
+const onOKX=()=>accountCode==='O'||accountCode==='W'
+const eligible=k=>!glassActive&&/^[SFYL]:[A-Z0-9]{2,24}USDT$/.test(k)&&(onOKX()?(accountCode==='O'?'SY':'FL').includes(k[0]):k[0]===accountCode)
+const apiMatch=k=>eligible(k)&&(!onOKX()||allow.checked&&lastAPI===accountCode+k)
+allow.onchange=()=>apiPaint()
+function sourceAPI(k){return ('SYFL'.includes(k[0])?('SF'.includes(k[0])?'Binance':'Bybit')+('FL'.includes(k[0])?' Perpetual':' Spot'):'—')+' '+k.slice(2)}
+function drawAPI(ctx,on){
+ const tr=TAPI,k=ctx.key||'',dest=accountCode+(glassActive?'':k)
+ if(lastAPI!==dest){allow.checked=false;lastAPI=dest;el('apiReply').textContent=''}
+ ext.hidden=!onOKX()||!eligible(k)
+ extText.textContent=tr('Котировка','Quote','Cotización','Cotação')+' · '+sourceAPI(k)+' → OKX '+k.slice(2,-4)+'-USDT'+(accountCode==='W'?'-SWAP · CROSS':'')+' · '+tr('Разрешить разный источник','Allow different source','Permitir otra fuente','Permitir outra fonte')
+ real.textContent='LIVE · '+tr('Реальный счёт / API','Real account / API','Cuenta real / API','Conta real / API')
+ el('apiOff').title=tr('Отключить API','Disconnect API','Desconectar API','Desconectar API')
+ const labels=[tr('Баланс','Balance','Saldo','Saldo'),tr('Заявки','Orders','Órdenes','Ordens'),tr('Позиции','Positions','Posiciones','Posições'),tr('Отмена по ID','Cancel by ID','Cancelar por ID','Cancelar por ID')]
+ apiBox.querySelectorAll('[data-op]').forEach((b,i)=>b.textContent=labels[i])
+}
 real.addEventListener('chartfocus',apiPaint);function apiPaint(){
- const on=!!accountCode,ctx=mtContext(),match=apiMatch(ctx.key)
+ const on=!!accountCode,ctx=mtContext()
+ drawAPI(ctx,on)
+ const match=apiMatch(ctx.key)
  apiBox.hidden=liveSend.hidden=!on;real.hidden=on
  real.disabled=waiting||!!glassActive
  for(const part of paperBits)part.hidden=on
- el('apiOff').disabled=waiting
+ el('apiOff').disabled=allow.disabled=waiting
  for(const b of apiBox.querySelectorAll('[data-op]')){
  b.disabled=waiting||!match
- b.hidden=b.dataset.op==='positions'&&!['F','L'].includes(accountCode)
+ b.hidden=b.dataset.op==='positions'&&!['F','L','W'].includes(accountCode)
  }
  liveSend.disabled=waiting||!match||!ctx.p
- liveSend.textContent='LIVE · '+(mtSide==='Buy'?'Купить':'Продать')+' '+(match?ctx.key.slice(2):'')
- el('apiNotice').textContent=!match?'Выберите USDT-график подключённого рынка':!ctx.p?'Ожидание свежей цены':'Реальные средства. SL и TP только для расчёта, на биржу не отправляются.'
+ liveSend.textContent='LIVE · '+(onOKX()?'OKX ':'')+(mtSide==='Buy'?TAPI('Купить','Buy','Comprar','Comprar'):TAPI('Продать','Sell','Vender','Vender'))+' '+(match?ctx.key.slice(2):'')
+ el('apiNotice').textContent=!match?TAPI('Проверьте источник и рынок','Check source and market','Verifica fuente y mercado','Confira fonte e mercado')+' · '+sourceAPI(ctx.key||''):!ctx.p?TAPI('Нет свежей цены','No fresh quote','Sin cotización','Sem cotação'):TAPI('Реальные средства. SL и TP не отправляются.','Real funds. SL and TP are not sent.','Fondos reales. Sin SL ni TP.','Fundos reais. Sem SL nem TP.')
 }
+new MutationObserver(apiPaint).observe(document.documentElement,{attributes:true,attributeFilter:['lang']})
 function apiPost(...args){
  if(waiting)return
- waiting=true;apiPaint();el('apiReply').textContent='Ожидание…'
+ waiting=true;apiPaint();el('apiReply').textContent='…'
  window.chrome.webview.postMessage(['api',...args].join('|'))
 }
 function apiRequest(action){
  const ctx=mtContext()
  if(!accountCode||waiting||!apiMatch(ctx.key))return
- if(['limit','market'].includes(action)&&(!ctx.p||!mtN(el('mtQty').value)||action==='limit'&&!mtN(el('mtLimit').value)))return el('apiReply').textContent='Проверьте количество, цену и котировку'
- const id=action==='cancel'?prompt('ID заявки для отмены · '+ctx.key):''
+ if(['limit','market'].includes(action)&&(!ctx.p||!mtN(el('mtQty').value)||action==='limit'&&!mtN(el('mtLimit').value)))return el('apiReply').textContent=TAPI('Проверьте количество, цену и котировку','Check quantity, price and quote','Verifica cantidad, precio y cotización','Verifique quantidade, preço e cotação')
+ const id=action==='cancel'?prompt(TAPI('ID заявки для отмены','Order ID to cancel','ID para cancelar','ID para cancelar')+' · '+(onOKX()?'OKX ':'')+ctx.key.slice(2)):''
  if(action==='cancel'&&!/^[a-zA-Z0-9_-]{1,64}$/.test(id||''))return
- apiPost(action,ctx.key,mtSide,el('mtQty').value,el('mtLimit').value,id)
+ apiPost(action,ctx.key,mtSide,el('mtQty').value,el('mtLimit').value,id,...(onOKX()?[accountCode+':'+ctx.key]:[]))
 }
 el('apiOff').onclick=()=>apiPost('disconnect')
 for(const b of apiBox.querySelectorAll('[data-op]'))b.onclick=()=>apiRequest(b.dataset.op)
@@ -7871,8 +7896,8 @@ window.chrome?.webview?.addEventListener('message',e=>{
  riskBudget.value='';el('mtStatus').textContent=''
  }
  accountCode=d.code;el('apiLabel').textContent='● LIVE · '+d.label
- el('apiReply').textContent=d.text
- if(!d.code)el('mtStatus').textContent=d.text
+ apiPaint();el('apiReply').textContent=accountCode&&d.text.startsWith('Подключено.')?TAPI('Подключено','Connected','Conectado','Conectado'):d.text
+ if(!d.code)el('mtStatus').textContent=d.text.startsWith('Отключено')?TAPI('Отключено. Заявки остаются активны.','Disconnected. Orders remain active.','Desconectado. Órdenes activas.','Desconectado. Ordens ativas.'):d.text
  apiPaint();mtTick()
 })
 apiPaint()
