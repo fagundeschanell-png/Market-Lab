@@ -4231,7 +4231,7 @@ css22.textContent=`
 
 #board17 .cap17{cursor:pointer}
 #board17>div:not(.focus31) .cap17:hover,#board17 #charts6:not(.focus31) .cap17:hover{background:#233d43!important}
-#board17 .cap17:after{content:"";display:block;min-width:18px;align-self:stretch;flex:1}
+#board17 .glassCell .cap17:after{display:none}#board17 .cap17:after{content:"";display:block;min-width:18px;align-self:stretch;flex:1}
 
 #draw6 #btn-abc,#draw6 #btn-impulse{color:white!important}
 #draw6 button.armed30{background:#174a42!important;box-shadow:inset 0 0 0 1px #57e4bc;color:#8df9da}
@@ -5638,6 +5638,7 @@ async function loadWindow(c,time,width,offset=0,pan=false){
  c.gesture=0
  assignWindow(c,rows)
  positionAt(c,time,width,offset)
+ if(!pan)c.series.priceScale().applyOptions({autoScale:true})
  }catch(err){
  if(!controller.signal.aborted){c.blocked=Date.now()+5000;toast16(label6(k)+' · '+(err.name==='TimeoutError'?'История не загрузилась вовремя':err.message))}
  }finally{if(c.request===controller)cancelPage(c)}
@@ -5651,7 +5652,7 @@ function centerAt(active,time){
  cancelPage(x)
  x.gesture=0
  if(time<bars[0].time||x.past&&time>bars.at(-1).time)loadWindow(x,time,width)
- else positionAt(x,time,width)
+ else {positionAt(x,time,width);x.series.priceScale().applyOptions({autoScale:true})}
  }
 }
 function link(c){
@@ -6054,7 +6055,7 @@ window.saveAux30=(c,ctx,prims,items)=>{
 }
 let selected31=null
 function paintFocus31(){
- const target=selected31?.box||main17
+ const target=glassActive?.box||selected31?.box||main17;const acct=el('realAccount');if(acct){acct.disabled=!!glassActive;acct.dispatchEvent(new Event('chartfocus'))}
  for(const box of board17.children)box.classList.toggle('focus31',box===target)
  const cfg=selected31?.ctx31?.config||snapshot29()
  for(const [key,b] of Object.entries(controls20)){
@@ -6068,7 +6069,7 @@ function paintFocus31(){
  }
 }
 function choose31(c){
- if(c&&(!c.ctx31||c.abort.signal.aborted))return
+ if(c&&(!c.ctx31||c.abort.signal.aborted))return;glassActive=null
  selected31=c
  tab17.selected31=ids29(tab17)[c?c.index:tab17.focus]
  paintFocus31();persist17()
@@ -7208,8 +7209,81 @@ for(const s of [30,15,5,1]){
  const b=document.createElement('button');b.textContent=s+'с';b.dataset.tf=s/60
  b.onclick=()=>change18(tab17.focus,s/60);el('quick').prepend(b)
 }
+const glassTabs=new WeakMap()
+let glassSeq=0,glassActive=null,glassOwner=null,glassFrame=0
+const glassCells=()=>glassTabs.get(tab17)||[]
+const glassSend=(...v)=>parent.postMessage(['cg',...v].join('|'),'*')
+function glassSync(){
+ if(glassFrame||!glassCells().length)return
+ glassFrame=requestAnimationFrame(()=>{
+ glassFrame=0
+ const hide=document.querySelector('dialog[open],:popover-open,.parked32')
+ for(const g of glassCells()){
+ const r=g.body.getBoundingClientRect()
+ const args=hide||r.width<15||r.height<15?[0,0,0,0]:[r.left,r.top,r.right,r.bottom].map(Math.round)
+ const stamp=[...args,innerWidth,innerHeight].join('|')
+ if(stamp!==g.stamp){g.stamp=stamp;glassSend('rect',g.id,stamp)}
+ }
+ })
+}
+new MutationObserver(()=>{for(const g of glassCells())glassSend('lang',g.id,document.documentElement.lang)}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']})
+const glassRO=new ResizeObserver(glassSync)
+glassRO.observe(board17)
+new MutationObserver(glassSync).observe(board17,{attributes:true,attributeFilter:['style','data-n']})
+new MutationObserver(glassSync).observe(document.body,{attributes:true,attributeFilter:['class']})
+for(const d of document.querySelectorAll('dialog'))new MutationObserver(glassSync).observe(d,{attributes:true,attributeFilter:['open']})
+document.addEventListener('toggle',glassSync,true)
+window.addEventListener('resize',glassSync)
+function glassLayout(){
+ if(glassOwner!==tab17){
+ for(const g of glassTabs.get(glassOwner)||[]){g.box.remove();glassRO.unobserve(g.body);glassSend('drop',g.id)}
+ glassOwner=tab17;glassActive=null
+ }
+ const cells=glassCells(),n=tab17.keys.length+cells.length
+ while(cells.length&&tab17.keys.length+cells.length>16){const g=cells.pop();g.box.remove();glassRO.unobserve(g.body);glassSend('drop',g.id)}
+ if(!cells.includes(glassActive))glassActive=null
+ const count=tab17.keys.length+cells.length
+ board17.dataset.n=count
+ cells.sort((a,b)=>a.pos-b.pos)
+ cells.forEach((g,i)=>{
+ g.pos=Math.min(count-cells.length+i,Math.max(i?cells[i-1].pos+1:0,g.pos))
+ if(!g.box.isConnected){board17.append(g.box);glassRO.observe(g.body);g.stamp='';glassSend('new',g.id,g.path,document.documentElement.lang||'en')}
+ slot18(g.box,g.pos)
+ })
+ resize19();glassSync()
+}
+function glassRefresh(){
+ glassLayout();place18(main17,tab17.focus)
+ for(const c of extra17)place18(c.box,c.index)
+ paintFocus31()
+}
+window.addGlass=(path,title)=>{
+ if(tab17.keys.length+glassCells().length>=16)return toast16('Максимум 16 графиков')
+ const box=document.createElement('div')
+ box.className='glassCell'
+ box.innerHTML='<div class="cap17"><b></b><button title="Сдвинуть влево">‹</button><button title="Сдвинуть вправо">›</button><button title="Закрыть">×</button></div><div style="flex:1;min-height:0;margin:3px;color:#99abbb;text-align:center">CoinGlass</div>'
+ const head=box.firstChild
+ head.querySelector('b').textContent='CoinGlass · '+title
+ head.querySelector('b').style.marginRight='auto'
+ const g={box,body:box.lastChild,id:++glassSeq,path,pos:tab17.keys.length+glassCells().length}
+ const list=glassCells();list.push(g);glassTabs.set(tab17,list)
+ const [prev,next,close]=head.querySelectorAll('button')
+ head.onpointerdown=()=>{glassActive=g;paintFocus31()}
+ function move(pos){
+ if(pos<0||pos>=+board17.dataset.n)return
+ const peer=list.find(x=>x.pos===pos);if(peer)peer.pos=g.pos
+ g.pos=pos;glassRefresh()
+ }
+ prev.onclick=()=>move(g.pos-1);next.onclick=()=>move(g.pos+1)
+ close.onclick=()=>{glassSend('drop',g.id);glassRO.unobserve(g.body);box.remove();list.splice(list.indexOf(g),1);glassActive=null;glassRefresh()}
+ glassActive=g;glassRefresh()
+}
 function place18(node,i){
- const n=tab17.keys.length
+ for(const g of glassCells())if(i>=g.pos)i++
+ slot18(node,i)
+}
+function slot18(node,i){
+ const n=tab17.keys.length+glassCells().length
  if(n>4){
  const {cols}=shapeGrid17(n),col=i%cols+1,row=Math.floor(i/cols)+1
  node.style.gridColumn=i===n-1?col+' / -1':String(col)
@@ -7458,7 +7532,7 @@ if(main)node.append(el('alerts16'))
 }
 function layout17(){
 window.cancelDraft30?.(); bar17()
- board17.dataset.n=tab17.keys.length;resize19()
+ glassLayout()
  const focus=tab17.focus
  place18(main17,focus);caption17(head17,tab17.keys[focus],focus)
  const kept=new Set()
@@ -7592,6 +7666,7 @@ el('btn-zoom-reset').addEventListener('click',e=>{e.stopImmediatePropagation();c
   const r={from:i-width/2,to:i+width/2}
   if(repaint)position21(c,r)
   else{c.lock21=true;try{c.ts21.setVisibleLogicalRange(r)}finally{c.lock21=false}}
+  c.resetPrice27?.();(c.aux?c.series:A.candleSeries).priceScale().applyOptions({autoScale:true})
   return true
  }
  async function liveAimCenter(c,utc,serial){
@@ -7689,7 +7764,7 @@ const mtStyle=document.createElement('style');mtStyle.textContent=`
 #mtDock .mt-order button{margin-top:5px;padding:5px}
 `;document.head.append(mtStyle);
 const mtDock=document.createElement('aside');mtDock.id='mtDock';mtDock.hidden=true;
-mtDock.innerHTML='<div class="mt-head"><h3>Trade from chart</h3><button id="mtClose" type="button" aria-label="Close trading panel">×</button></div><p class="mt-note">PAPER • Local simulation only. No account, no real funds.</p><label>Broker / exchange<select id="mtVenue"><option value="paper">Market Lab • Paper</option><option value="bybit">Bybit Kazakhstan • Demo (unavailable)</option><option value="binance">Binance • Spot Testnet (unavailable)</option></select></label><div id="mtVenueNote" class="mt-note">Simulated orders use the selected chart’s latest available quote.</div><div class="mt-price"><b id="mtSymbol">—</b><span id="mtQuote">—</span></div><div class="mt-row mt-side" style="margin-top:10px"><button type="button" data-side="Buy" aria-pressed="true">Buy / Long</button><button type="button" data-side="Sell" aria-pressed="false">Sell / Short</button></div><form id="mtForm"><label>Order type<select id="mtType"><option value="market">Market</option><option value="limit">Limit</option></select></label><label id="mtLimitRow" hidden>Limit price<input id="mtLimit" type="number" min="0" step="any" inputmode="decimal"></label><label>Quantity (base asset)<input id="mtQty" type="number" min="0" step="any" inputmode="decimal" required></label><div class="mt-row"><label>Stop loss<input id="mtSL" type="number" min="0" step="any" inputmode="decimal" placeholder="Optional"></label><label>Take profit<input id="mtTP" type="number" min="0" step="any" inputmode="decimal" placeholder="Optional"></label></div><button id="mtSubmit" type="submit" disabled>Simulate paper order</button></form><p id="mtStatus" role="status"></p><b>Paper orders (this session)</b><div id="mtOrders"></div><p class="mt-note">Illustrative fills at sampled quotes; excludes fees, spread, slippage, balance, liquidity and leverage. Orders only update while their market has a fresh chart quote. Reload clears them.</p>';
+mtDock.innerHTML='<div class="mt-head"><h3>Trade from chart</h3><button id="mtClose" type="button" aria-label="Close trading panel">×</button></div><p class="mt-note">PAPER • Local simulation only. No account, no real funds.</p><div class="mt-price"><b id="mtSymbol">—</b><span id="mtQuote">—</span></div><div class="mt-row mt-side" style="margin-top:10px"><button type="button" data-side="Buy" aria-pressed="true">Buy / Long</button><button type="button" data-side="Sell" aria-pressed="false">Sell / Short</button></div><form id="mtForm"><label>Order type<select id="mtType"><option value="market">Market</option><option value="limit">Limit</option></select></label><label id="mtLimitRow" hidden>Limit price<input id="mtLimit" type="number" min="0" step="any" inputmode="decimal"></label><label>Quantity (base asset)<input id="mtQty" type="number" min="0" step="any" inputmode="decimal" required></label><div class="mt-row"><label>Stop loss<input id="mtSL" type="number" min="0" step="any" inputmode="decimal" placeholder="Optional"></label><label>Take profit<input id="mtTP" type="number" min="0" step="any" inputmode="decimal" placeholder="Optional"></label></div><button id="mtSubmit" type="submit" disabled>Simulate paper order</button></form><p id="mtStatus" role="status"></p><b>Paper orders (this session)</b><div id="mtOrders"></div><p class="mt-note">Illustrative fills at sampled quotes; excludes fees, spread, slippage, balance, liquidity and leverage. Orders only update while their market has a fresh chart quote. Reload clears them.</p>';
 el('watch15').after(mtDock);
 let mtSide='Buy',mtOrderNo=0;const mtOrders=[];
 const mtN=(v)=>Number.isFinite(+v)&&+v>0?+v:0;
@@ -7712,8 +7787,100 @@ function mtList(){const host=el('mtOrders');host.replaceChildren();
 }
 function mtQuotes(){const q=new Map();for(const c of [conn,...extra17]){const m=mtContext(c);if(m.key&&m.p)q.set(m.key,m.p)}return q}
 function mtExit(o,p,status){o.exit=p;o.pnl=(p-o.entry)*o.qty*(o.side==='Buy'?1:-1);o.status=status}
-function mtTick(){
- const ctx=mtContext();if(!mtDock.hidden){el('mtSymbol').textContent=ctx.key||'—';el('mtQuote').textContent=mtFmt(ctx.p);el('mtSubmit').disabled=!ctx.p||el('mtVenue').value!=='paper'}
+const summary=document.createElement('div')
+summary.id='mtRiskInfo';summary.style.cssText='background:#172334;padding:10px;border-radius:8px;font:12px/1.7 system-ui;white-space:pre-line;color:#bcd5e8'
+el('mtSubmit').before(summary)
+const riskBudget=document.createElement('input')
+riskBudget.type='number';riskBudget.min='0';riskBudget.step='any';riskBudget.placeholder='Риск в валюте котировки'
+const sizeBtn=document.createElement('button')
+sizeBtn.type='button';sizeBtn.textContent='Рассчитать количество по стопу'
+summary.before(riskBudget,sizeBtn)
+function riskCalc(fill=false){
+ const p=el('mtType').value==='limit'?mtN(el('mtLimit').value):mtContext().p
+ const sign=mtSide==='Buy'?1:-1,stop=mtN(el('mtSL').value),take=mtN(el('mtTP').value)
+ const loss=(p-stop)*sign,gain=(take-p)*sign
+ sizeBtn.disabled=!(p&&stop&&loss>0&&mtN(riskBudget.value))
+ if(fill&&!sizeBtn.disabled)el('mtQty').value=Math.floor(+riskBudget.value/loss*1e8)/1e8
+ const q=mtN(el('mtQty').value)
+ const out=!p?'Нет цены входа':[
+ 'Стоимость позиции   '+mtFmt(p*q),
+ 'Риск до SL   '+(!stop?'—':loss>0?mtFmt(loss*q):'Проверьте стоп'),
+ 'Цель TP   '+(!take?'—':gain>0?mtFmt(gain*q):'Проверьте цель'),
+ 'Прибыль / риск   '+(stop&&take&&loss>0&&gain>0?(gain/loss).toFixed(2):'—'),
+ 'Оценка без комиссий и проскальзывания'].join('\n')
+ if(summary.textContent!==out)summary.textContent=out
+}
+sizeBtn.onclick=()=>riskCalc(true)
+mtDock.addEventListener('input',()=>riskCalc())
+mtDock.addEventListener('click',()=>riskCalc())
+
+mtDock.insertAdjacentHTML('beforeend','<style>#mtDock [hidden]{display:none!important}</style>');const real=document.createElement('button')
+real.id='realAccount';real.type='button';real.style.cssText='margin-top:10px;background:#602930;color:#fff;border:1px solid #cd676c;padding:9px'
+real.textContent='LIVE · Реальный счёт / API'
+real.onclick=()=>{
+ if(!window.chrome?.webview)return alert('Запустите Market Lab.exe из папки Portable')
+ if(glassActive)return;const chart=mtContext().key
+ if(!/^[SFYL]:[A-Z0-9]{2,24}USDT$/.test(chart))return alert('Выберите USDT-график Binance или Bybit')
+ apiPost('connect',chart)
+}
+mtDock.querySelector('.mt-head').after(real)
+
+let accountCode='',waiting=false
+const apiBox=document.createElement('div'),liveSend=document.createElement('button')
+apiBox.id='apiSession'
+apiBox.innerHTML='<div style="display:flex;align-items:center;background:#143b34;padding:8px;border-radius:7px;gap:5px"><b style="flex:1;font-size:12px;color:#8df0c8" id="apiLabel"></b><button type="button" style="width:30px" title="Отключить API" id="apiOff">×</button></div><div class="mt-row"><button data-op="balance">Баланс</button><button data-op="orders">Заявки</button><button data-op="positions">Позиции</button><button data-op="cancel">Отмена по ID</button></div><div id="apiNotice" style="color:#ffbe79;font-size:12px"></div><pre id="apiReply" style="font:12px/1.5 Consolas;white-space:pre-wrap;overflow-wrap:anywhere;max-height:155px;overflow:auto;user-select:text"></pre>'
+real.after(apiBox)
+liveSend.id='apiSend';liveSend.type='submit';liveSend.style.cssText='margin-top:10px;background:#792e37;color:white;border-color:#d87676'
+el('mtSubmit').after(liveSend)
+const paperBits=[...mtDock.querySelectorAll('.mt-note'),el('mtOrders'),el('mtOrders').previousElementSibling,el('mtSubmit')]
+const apiMatch=k=>!glassActive&&k.startsWith(accountCode+':')&&/^[SFYL]:[A-Z0-9]{2,24}USDT$/.test(k)
+real.addEventListener('chartfocus',apiPaint);function apiPaint(){
+ const on=!!accountCode,ctx=mtContext(),match=apiMatch(ctx.key)
+ apiBox.hidden=liveSend.hidden=!on;real.hidden=on
+ real.disabled=waiting||!!glassActive
+ for(const part of paperBits)part.hidden=on
+ el('apiOff').disabled=waiting
+ for(const b of apiBox.querySelectorAll('[data-op]')){
+ b.disabled=waiting||!match
+ b.hidden=b.dataset.op==='positions'&&!['F','L'].includes(accountCode)
+ }
+ liveSend.disabled=waiting||!match||!ctx.p
+ liveSend.textContent='LIVE · '+(mtSide==='Buy'?'Купить':'Продать')+' '+(match?ctx.key.slice(2):'')
+ el('apiNotice').textContent=!match?'Выберите USDT-график подключённого рынка':!ctx.p?'Ожидание свежей цены':'Реальные средства. SL и TP только для расчёта, на биржу не отправляются.'
+}
+function apiPost(...args){
+ if(waiting)return
+ waiting=true;apiPaint();el('apiReply').textContent='Ожидание…'
+ window.chrome.webview.postMessage(['api',...args].join('|'))
+}
+function apiRequest(action){
+ const ctx=mtContext()
+ if(!accountCode||waiting||!apiMatch(ctx.key))return
+ if(['limit','market'].includes(action)&&(!ctx.p||!mtN(el('mtQty').value)||action==='limit'&&!mtN(el('mtLimit').value)))return el('apiReply').textContent='Проверьте количество, цену и котировку'
+ const id=action==='cancel'?prompt('ID заявки для отмены · '+ctx.key):''
+ if(action==='cancel'&&!/^[a-zA-Z0-9_-]{1,64}$/.test(id||''))return
+ apiPost(action,ctx.key,mtSide,el('mtQty').value,el('mtLimit').value,id)
+}
+el('apiOff').onclick=()=>apiPost('disconnect')
+for(const b of apiBox.querySelectorAll('[data-op]'))b.onclick=()=>apiRequest(b.dataset.op)
+window.chrome?.webview?.addEventListener('message',e=>{
+ const d=e.data;if(d?.type!=='account')return
+ waiting=false
+ if(accountCode!==d.code){
+ for(const id of ['mtQty','mtLimit','mtSL','mtTP'])el(id).value=''
+ riskBudget.value='';el('mtStatus').textContent=''
+ }
+ accountCode=d.code;el('apiLabel').textContent='● LIVE · '+d.label
+ el('apiReply').textContent=d.text
+ if(!d.code)el('mtStatus').textContent=d.text
+ apiPaint();mtTick()
+})
+apiPaint()
+if(window.chrome?.webview)apiPost('state')
+mtDock.addEventListener('click',()=>{if(accountCode)apiPaint()})
+
+function mtTick(){ if(!mtDock.hidden){riskCalc();if(accountCode)apiPaint()}
+ const ctx=mtContext();if(!mtDock.hidden){el('mtSymbol').textContent=ctx.key||'—';el('mtQuote').textContent=mtFmt(ctx.p);el('mtSubmit').disabled=!ctx.p||!!glassActive}
  if(!mtOrders.some(o=>o.status==='Pending'||o.status==='Open'))return;
  const q=mtQuotes();let changed=false;
  for(const o of mtOrders){const p=q.get(o.key);if(!p)continue;
@@ -7724,11 +7891,12 @@ function mtTick(){
 }
 function mtOpen(on){el('watch15').hidden=on;mtDock.hidden=!on;mtButton.setAttribute('aria-expanded',String(on));mtTick();window.dispatchEvent(new Event('resize'))}
 mtButton.onclick=()=>mtOpen(mtDock.hidden);el('mtClose').onclick=()=>mtOpen(false);
-el('mtVenue').onchange=()=>{const paper=el('mtVenue').value==='paper';el('mtVenueNote').textContent=paper?'Simulated orders use the selected chart’s latest available quote.':'Unavailable: a secure server and separately authorized test account are required. No connection is made.';el('mtStatus').textContent='';mtTick()};
+
 el('mtType').onchange=()=>{const l=el('mtType').value==='limit';el('mtLimitRow').hidden=!l;el('mtLimit').required=l};
 for(const b of mtDock.querySelectorAll('[data-side]'))b.onclick=()=>{mtSide=b.dataset.side;for(const n of mtDock.querySelectorAll('[data-side]'))n.setAttribute('aria-pressed',String(n===b));el('mtStatus').textContent=''};
 el('mtForm').onsubmit=e=>{e.preventDefault();const st=el('mtStatus'),ctx=mtContext(),type=el('mtType').value,qty=mtN(el('mtQty').value),limit=mtN(el('mtLimit').value),sl=mtN(el('mtSL').value),tp=mtN(el('mtTP').value),ref=type==='limit'?limit:ctx.p;
- if(el('mtVenue').value!=='paper'||!ctx.p){st.textContent='Paper mode and a fresh quote are required.';return}
+ if(waiting)return;if(accountCode){apiRequest(type);return}
+ if(glassActive||!ctx.p){st.textContent='Paper mode and a fresh quote are required.';return}
  if(!qty||!ref||!Number.isFinite(qty*ref)||(!sl&&el('mtSL').value)||(!tp&&el('mtTP').value)){st.textContent='Enter positive finite quantities and prices.';return}
  if((sl&&(mtSide==='Buy'?sl>=ref:sl<=ref))||(tp&&(mtSide==='Buy'?tp<=ref:tp>=ref))){st.textContent='Stop loss and take profit must be on opposite correct sides of the entry price.';return}
  if(mtOrders.length>=100){st.textContent='Paper session limit: 100 orders. Reload to clear.';return}
@@ -8124,5 +8292,38 @@ run(lang);
 })();
 
 </script>
-</body>
+<script>
+(()=>{
+if(!location.search.includes('live15'))return
+const pick=document.querySelector('#pick17')
+if(!pick)return
+const b=document.createElement('button'),list=document.createElement('div')
+b.id='cgOpen';b.type='button';b.textContent='CoinGlass ▾'
+pick.querySelector('.top6').insertBefore(b,document.querySelector('#cancel17'));document.querySelector('#cancel17').style.marginLeft='auto'
+list.hidden=true;list.id='cgPages'
+pick.querySelector('.top6').after(list)
+b.onclick=()=>{list.hidden=!list.hidden;b.setAttribute('aria-expanded',String(!list.hidden))}
+pick.addEventListener('close',()=>{list.hidden=true;b.setAttribute('aria-expanded','false')})
+for(const [title,path] of [['Все разделы','/'],['Финансирование','/FundingRate'],['Карта ликвидаций','/LiquidationHeatMap/BTC'],['Ликвидации','/liquidations']]){
+ const a=document.createElement('button');a.type='button';a.textContent=title;a.style.margin='3px'
+ a.onclick=()=>{if(window.chrome?.webview){pick.close();window.addGlass(path,title)}else alert('Откройте Market Lab.exe для встроенного CoinGlass')}
+ list.append(a)
+}
+})()
+</script><script>
+if(window===top&&window.chrome?.webview){
+ window.addEventListener('message',e=>{
+ const frame=document.getElementById('room15')
+ if(!frame||frame.hidden||frame.contentWindow!==e.source||typeof e.data!=='string'||!(/^(cg|trade)\|/.test(e.data)))return
+ window.chrome.webview.postMessage(e.data)
+ })
+ const obs=new MutationObserver(()=>{
+ const frame=document.getElementById('room15')
+ if(!frame)return
+ obs.disconnect()
+ new MutationObserver(()=>window.chrome.webview.postMessage(frame.hidden?'hide':'show')).observe(frame,{attributes:true,attributeFilter:['hidden']})
+ })
+ obs.observe(document.body,{childList:true})
+}
+</script></body>
 </html>
